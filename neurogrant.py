@@ -1164,6 +1164,8 @@ def esplora_fonte(http: Http, fonte: dict, max_pagine: int) -> tuple[list[dict],
     visitate, errore = 0, None
     con_browser: set[str] = set()                 # domini letti con il browser in questa visita
     via_archivio: set[str] = set()                # domini letti dalla Wayback Machine in questa visita
+    if "browser" in (fonte.get("note") or "").lower():
+        con_browser.add(urlparse(inizio).netloc)  # fonte segnata «browser»: l'elenco è costruito in JavaScript
     while coda and visitate < max_pagine:
         url, prof = coda.pop(0)
         url = urldefrag(url)[0]

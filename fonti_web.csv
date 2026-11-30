@@ -5,15 +5,15 @@ INAIL – Ricerca;https://www.inail.it/;Italia;Pubblico nazionale;si;Europa;Band
 Regione Lombardia – Bandi;https://www.bandi.regione.lombardia.it/;Lombardia;Pubblico regionale;si;Europa;
 Regione Toscana – Bandi;https://www.regione.toscana.it/;Toscana;Pubblico regionale;si;Europa;
 Lazio Innova – Bandi;https://www.lazioinnova.it/;Lazio;Pubblico regionale;si;Europa;
-Fondazione Cariplo;https://www.fondazionecariplo.it/;Italia (Lombardia);Fondazione bancaria;si;Europa;
-Compagnia di San Paolo;https://www.compagniadisanpaolo.it/;Italia (Piemonte, Liguria);Fondazione bancaria;si;Europa;
-Fondazione CRT;https://www.fondazionecrt.it/;Italia (Piemonte, Valle d'Aosta);Fondazione bancaria;si;Europa;
-Fondazione CR Firenze;https://www.fondazionecrfirenze.it/;Italia (Toscana);Fondazione bancaria;si;Europa;
-Fondazione Cariparo;https://www.fondazionecariparo.it/;Italia (Veneto);Fondazione bancaria;si;Europa;
-Fondazione Cariverona;https://www.fondazionecariverona.org/;Italia (Veneto, Lombardia);Fondazione bancaria;si;Europa;
-Fondazione Umberto Veronesi;https://www.fondazioneveronesi.it/;Italia;Fondazione privata;si;Europa;
+Fondazione Cariplo;https://www.fondazionecariplo.it/contributi/bandi/;Italia (Lombardia);Fondazione bancaria;si;Europa;
+Compagnia di San Paolo;https://www.compagniadisanpaolo.it/it/cosa-facciamo/contributi/;Italia (Piemonte, Liguria);Fondazione bancaria;si;Europa;
+Fondazione CRT;https://www.fondazionecrt.it/bandi/;Italia (Piemonte, Valle d'Aosta);Fondazione bancaria;si;Europa;
+Fondazione CR Firenze;https://fondazionecrfirenze.it/cosa-facciamo/bandi/;Italia (Toscana);Fondazione bancaria;si;Europa;
+Fondazione Cariparo;https://fondazionecariparo.it/bandi/;Italia (Veneto);Fondazione bancaria;si;Europa;
+Fondazione Cariverona;https://www.fondazionecariverona.org/bandi/;Italia (Veneto, Lombardia);Fondazione bancaria;si;Europa;
+Fondazione Umberto Veronesi;https://grant.fondazioneveronesi.it/;Italia;Fondazione privata;si;Europa;
 AIRAlzh – Associazione Italiana Ricerca Alzheimer;https://www.airalzh.it/;Italia;Charity;si;Europa;
-EIT Health;https://eithealth.eu/calls/;Europa;Pubblico europeo;si;Europa;
+EIT Health;https://eithealth.eu/calls/;Europa;Pubblico europeo;si;Europa;Elenco delle call costruito nel browser (JavaScript)
 EP BrainHealth – Partenariato europeo per la salute del cervello (ex JPND);https://www.brainhealth-partnership.eu/calls/;Europa;Pubblico europeo;si;Europa;Partecipazione italiana tramite i finanziatori nazionali
 ERA4Health;https://era4health.eu/calls/;Europa;Pubblico europeo;si;Europa;
 Transforming Health and Care Systems (THCS);https://www.thcspartnership.eu/funding;Europa;Pubblico europeo;si;Europa;
@@ -25,7 +25,7 @@ Parkinson's UK;https://www.parkinsons.org.uk/research;Regno Unito;Charity;no;Eur
 Alzheimer's Society;https://www.alzheimers.org.uk/research;Regno Unito;Charity;no;Europa;Enti con sede nel Regno Unito
 Alzheimer's Research UK;https://www.alzheimersresearchuk.org/;Regno Unito;Charity;no;Europa;Enti con sede nel Regno Unito
 Dunhill Medical Trust;https://dunhillmedical.org.uk/;Regno Unito;Fondazione privata;no;Europa;Enti con sede nel Regno Unito
-Michael J. Fox Foundation;https://www.michaeljfox.org/;Mondiale;Fondazione privata;si;Internazionale;Parkinson
+Michael J. Fox Foundation;https://www.michaeljfox.org/funding-opportunities;Mondiale;Fondazione privata;si;Internazionale;Parkinson
 Parkinson's Foundation;https://www.parkinson.org/research;Mondiale;Fondazione privata;verificare;Nord America;
 Alzheimer's Association;https://www.alz.org/research;Mondiale;Charity;si;Internazionale;
 American Heart Association – Research;https://professional.heart.org/;USA;Charity;no;Nord America;Ictus
@@ -124,7 +124,7 @@ CYTED – Programa Iberoamericano de Ciencia y Tecnología;https://www.cyted.org
 FINEP – Chamadas públicas;http://www.finep.gov.br/chamadas-publicas;Brasile;Pubblico estero;no;America Latina;Pagina in portoghese
 Ministério da Saúde – DECIT;https://www.gov.br/saude/pt-br/composicao/sectics/decit;Brasile;Pubblico estero;no;America Latina;Ricerca sanitaria pubblica brasiliana
 Agencia I+D+i Argentina;https://www.argentina.gob.ar/ciencia/agencia;Argentina;Pubblico estero;no;America Latina;Pagina in spagnolo
-ProCiencia Perú;https://prociencia.gob.pe/;Perù;Pubblico estero;no;America Latina;Pagina in spagnolo
+ProCiencia Perú;https://prociencia.gob.pe/convocatorias/;Perù;Pubblico estero;no;America Latina;Pagina in spagnolo
 ANRF – Anusandhan National Research Foundation (India);https://anrfonline.in/ANRF/HomePage;India;Pubblico estero;no;Asia;Ex SERB: Core Research Grant, Advanced Research Grant e altri
 ICMR – Novità e bandi;https://www.icmr.gov.in/whatsnew;India;Pubblico estero;no;Asia;Pagina delle novità con le call ICMR
 NHRI Taiwan – National Health Research Institutes;https://www.nhri.edu.tw/eng/;Taiwan;Pubblico estero;no;Asia;
@@ -225,7 +225,7 @@ AIFA – Bandi ricerca indipendente;https://www.aifa.gov.it/;Italia;Pubblico naz
 European Pain Federation (EFIC) – Grants and prizes;https://europeanpainfederation.eu/efic-pain-research/grants-and-prizes/;Europa;Società scientifica europea;si;Europa;Dolore, EFIC-Grünenthal Grant
 CONICET – Oportunidades y becas (bandi di altri enti);https://www.conicet.gov.ar/oportunidades-y-becas/;Argentina;Pubblico nazionale;no;America Latina;Raccoglie anche bandi di fondazioni (Bunge y Born, Oster...)
 Fundación Bunge y Born;https://www.fundacionbyb.org/;Argentina;Fondazione privata;no;America Latina;
-CAPES – Editais;https://www.gov.br/capes/pt-br;Brasile;Pubblico nazionale;no;America Latina;(home page)
+CAPES – Editais;https://www.gov.br/capes/pt-br/editais;Brasile;Pubblico nazionale;no;America Latina;(home page)
 FAPESB – Editais;https://www.fapesb.ba.gov.br/category/edital/;Brasile (Bahia);Pubblico regionale;no;America Latina;
 FAPERGS – Editais;https://fapergs.rs.gov.br/;Brasile (Rio Grande do Sul);Pubblico regionale;no;America Latina;(home page)
 FAPESC – Chamadas;https://fapesc.sc.gov.br/category/chamadas-abertas/;Brasile (Santa Catarina);Pubblico regionale;no;America Latina;
