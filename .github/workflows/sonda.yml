@@ -1,0 +1,26 @@
+# Percorso nel repository: .github/workflows/sonda.yml
+#
+# Sonda manuale: dal runner di GitHub (lo stesso ambiente dell'esecuzione settimanale) prova gli
+# URL candidati delle fonti problematiche e, per quelle irraggiungibili, la copia della Wayback
+# Machine. L'esito si legge nel log del run. Non tocca i dati.
+
+name: Sonda fonti
+
+on:
+  workflow_dispatch:
+    inputs:
+      fonti:
+        description: "Fonti da provare, separate da virgola (vuoto = tutte)"
+        default: ""
+
+jobs:
+  sonda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - run: python tools/sonda_fonti.py "${{ github.event.inputs.fonti }}"
