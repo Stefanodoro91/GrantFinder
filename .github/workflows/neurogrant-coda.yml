@@ -1,0 +1,52 @@
+# Percorso nel repository: .github/workflows/neurogrant-coda.yml
+#
+# Ogni mattina, appena si rinnova la quota gratuita di Gemini (mezzanotte del Pacifico = le 9:00
+# in Italia), analizza per primi i bandi rimasti senza giudizio LLM nell'ultima esecuzione
+# settimanale (quota finita, Gemini sovraccarico, tempo scaduto). Non rifà la ricerca sul web e
+# non invia email: aggiorna solo dati/stato.json, che il sito legge subito.
+# Si può avviare anche a mano da Actions → «NeuroGrant coda LLM» → «Run workflow».
+
+name: NeuroGrant coda LLM
+
+on:
+  schedule:
+    - cron: "7 8 * * *"   # 8:07 UTC = 9:07 in Italia (inverno), pochi minuti dopo il rinnovo della quota
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: neurogrant   # mai in parallelo con l'esecuzione settimanale
+
+jobs:
+  coda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installa dipendenze
+        run: pip install -r requirements.txt
+
+      - name: Analizza i bandi in coda
+        run: python neurogrant.py --solo-coda --minuti-llm 90
+
+      - name: Salva lo stato nel repository
+        if: always()
+        run: |
+          git config user.name "neurogrant-bot"
+          git config user.email "neurogrant-bot@users.noreply.github.com"
+          git add dati 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "NeuroGrant: coda LLM $(date +%F)"
+          for i in 1 2 3; do
+            git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" && git push && break
+            sleep 10
+          done

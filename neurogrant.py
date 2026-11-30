@@ -1510,6 +1510,129 @@ def impronta(testo: str) -> str:
     return hashlib.sha1(testo.encode("utf-8", "ignore")).hexdigest()[:16]
 
 
+CARATTERI_LLM = 6000          # testo inviato a Gemini per ogni bando (vedi Gemini.analizza_lotto)
+
+
+def crea_llm(args):
+    """Gemini se c'è la chiave, altrimenti Ollama in locale; None se l'LLM è spento o assente."""
+    if args.minuti_llm <= 0:
+        return None, 1
+    chiave = os.environ.get("GEMINI_API_KEY", "").strip()
+    if chiave:
+        return Gemini(chiave, [m.strip() for m in args.modelli_gemini.split(",") if m.strip()]), max(1, args.lotto)
+    llm = Ollama(args.ollama_url, args.modello)
+    if not llm.disponibile():
+        log.warning("Né GEMINI_API_KEY né Ollama disponibili: si prosegue senza LLM")
+        return None, 1
+    return llm, 1
+
+
+def priorita_llm(r: dict):
+    """Ordine di analisi: prima i bandi mai analizzati, e fra questi quelli in attesa da più tempo;
+    poi quelli analizzati con una versione precedente del prompt. A parità, prima quelli aperti
+    all'Italia e con la scadenza più vicina."""
+    return (not r.get("_mai_analizzato", True), r.get("_in_coda_dal") or "9999",
+            r.get("italia") != "Sì", r.get("scadenza") is None, r.get("scadenza") or "")
+
+
+def analizza_con_llm(llm, lotto, recs, stato, versione, scadenza_llm, errori) -> tuple[int, set]:
+    """Analizza «recs» in ordine, a lotti, finché c'è tempo e quota. Salva ogni risultato nella
+    memoria LLM e lo applica al record. Restituisce (quanti analizzati, id analizzati)."""
+    fatti: set[str] = set()
+    if not (llm and recs):
+        return 0, fatti
+    log.info("LLM (%s): %d bandi da analizzare", llm.nome, len(recs))
+    for k in range(0, len(recs), lotto):
+        if time.time() > scadenza_llm:
+            log.info("Tempo LLM esaurito")
+            break
+        gruppo = recs[k:k + lotto]
+        try:
+            risultati = llm.analizza_lotto(gruppo)
+        except QuotaEsaurita as e:
+            log.warning("LLM: %s", e)
+            errori.append(f"LLM: {e}")
+            break
+        except ErroreFatale as e:
+            log.error("LLM: %s", e)
+            errori.append(f"LLM: {e}")
+            break
+        except Exception as e:
+            log.warning("LLM non riuscito per %s: %s", ", ".join(r["id"] for r in gruppo), e)
+            continue
+        for r in gruppo:
+            out = risultati.get(r["id"])
+            if not out:
+                continue
+            stato["llm"][r["id"]] = {"hash": r.get("_hash") or impronta(r["_testo"]), "versione": versione,
+                                     "modello": getattr(llm, "modello", None), "risultato": out}
+            applica_llm(r, out)
+            fatti.add(r["id"])
+        log.info("LLM: %d/%d analizzati", len(fatti), len(recs))
+    if len(fatti) < len(recs):
+        log.info("%d bandi rimandati alla prossima esecuzione", len(recs) - len(fatti))
+    return len(fatti), fatti
+
+
+def analizza_coda(args) -> None:
+    """Esecuzione leggera, senza ricerca sul web: analizza con l'LLM i bandi rimasti in coda
+    (stato["coda_llm"]), dal più vecchio, e aggiorna subito i bandi attivi nello stato.
+    Va lanciata appena si rinnova la quota giornaliera di Gemini."""
+    t0 = time.time()
+    percorso_stato = BASE / "dati" / "stato.json"
+    stato = carica_stato(percorso_stato)
+    coda = stato.get("coda_llm") or {}
+    # restano in coda solo i bandi ancora attivi (gli altri sono scaduti o esclusi nel frattempo)
+    coda = {k: v for k, v in coda.items() if k in stato["bandi"]}
+    if not coda:
+        log.info("Coda LLM vuota: niente da fare")
+        stato["coda_llm"] = {}
+        salva_stato(percorso_stato, stato)
+        return
+    llm, lotto = crea_llm(args)
+    if not llm:
+        log.warning("LLM non disponibile: la coda (%d bandi) resta in attesa", len(coda))
+        return
+    versione = f"{PROMPT_VERSIONE}:{llm.nome}"
+    recs = []
+    for rid, c in coda.items():
+        r = dict(stato["bandi"][rid])
+        r.update(_testo=c["testo"], _hash=c["hash"], _in_coda_dal=c.get("dal"),
+                 _mai_analizzato=c.get("mai_analizzato", True))
+        recs.append(r)
+    recs.sort(key=priorita_llm)
+    errori: list[str] = []
+    analizzati, fatti = analizza_con_llm(llm, lotto, recs, stato, versione,
+                                         time.time() + args.minuti_llm * 60, errori)
+    esclusi: dict[str, int] = {}
+    for r in recs:
+        if r["id"] not in fatti:
+            continue
+        del coda[r["id"]]
+        motivo = esclusione_finale(r)
+        if motivo:
+            esclusi[motivo] = esclusi.get(motivo, 0) + 1
+            del stato["bandi"][r["id"]]
+            continue
+        calcola_stato(r)
+        s = {k: v for k, v in r.items() if not k.startswith("_")}
+        for k in ("_origine", "_ultima_vista", "_attivo"):
+            if k in r:
+                s[k] = r[k]
+        stato["bandi"][r["id"]] = s
+    stato["coda_llm"] = coda
+    durata = round((time.time() - t0) / 60, 1)
+    stato["esecuzioni"].append({"data": datetime.now().strftime("%Y-%m-%d %H:%M"), "tipo": "coda LLM",
+                                "esaminati": len(recs), "nuovi": 0,
+                                "rimossi": sum(esclusi.values()),
+                                "esclusi": _testo_esclusi(esclusi) or "Nessuno",
+                                "errori": "; ".join(errori)[:2000] or "Nessuno", "durata_min": durata,
+                                "llm_analizzati": analizzati})
+    salva_stato(percorso_stato, stato)
+    log.info("Coda LLM: %d analizzati, %d esclusi, %d ancora in coda, %.1f minuti",
+             analizzati, sum(esclusi.values()), len(coda), durata)
+
+
 def applica_llm(rec: dict, out: dict) -> None:
     ril = str(out.get("rilevanza") or "").capitalize()
     rec["rilevanza"] = ril if ril in ("Alta", "Media", "Bassa") else rec.get("rilevanza")
@@ -2112,10 +2235,15 @@ def main() -> None:
     ap.add_argument("--fonti", default="eu,gg,web,ricerca", help="sottoinsieme di eu,gg,web,ricerca")
     ap.add_argument("--max-pagine-web", type=int, default=35)
     ap.add_argument("--no-email", action="store_true")
+    ap.add_argument("--solo-coda", action="store_true",
+                    help="niente ricerca: analizza solo i bandi rimasti in coda LLM (dopo il rinnovo della quota)")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    if args.solo_coda:
+        analizza_coda(args)
+        return
     t0 = time.time()
     percorso_stato = BASE / "dati" / "stato.json"
     stato = carica_stato(percorso_stato)
@@ -2244,20 +2372,10 @@ def main() -> None:
             candidati[rid] = r
     log.info("Esclusi per regola: %s", _testo_esclusi(esclusi) or "nessuno")
 
-    # LLM: Gemini se c'è la chiave, altrimenti Ollama in locale
-    llm, lotto = None, 1
-    if args.minuti_llm > 0:
-        chiave = os.environ.get("GEMINI_API_KEY", "").strip()
-        if chiave:
-            llm = Gemini(chiave, [m.strip() for m in args.modelli_gemini.split(",") if m.strip()])
-            lotto = max(1, args.lotto)
-        else:
-            llm = Ollama(args.ollama_url, args.modello)
-            if not llm.disponibile():
-                log.warning("Né GEMINI_API_KEY né Ollama disponibili: si prosegue senza LLM")
-                llm = None
+    llm, lotto = crea_llm(args)
     scadenza_llm = time.time() + args.minuti_llm * 60
     versione = f"{PROMPT_VERSIONE}:{llm.nome}" if llm else None
+    coda_prima = stato.get("coda_llm") or {}
     da_analizzare = []
     for rid, r in candidati.items():
         cache = stato["llm"].get(rid)
@@ -2267,43 +2385,17 @@ def main() -> None:
             (versione is None or cache.get("versione") == versione) and \
             (not r["_testo"] or cache.get("hash") == impronta(r["_testo"]))
         if r["_testo"] and not aggiornata:
-            da_analizzare.append((1 if cache else 0, r))
-    # prima i bandi mai analizzati, poi quelli analizzati con una versione precedente;
-    # a parità, prima quelli aperti all'Italia e con la scadenza più vicina
-    da_analizzare = [r for _, r in sorted(da_analizzare, key=lambda x: (
-        x[0], x[1].get("italia") != "Sì", x[1].get("scadenza") is None, x[1].get("scadenza") or ""))]
-    analizzati = 0
-    if llm and da_analizzare:
-        log.info("LLM (%s): %d bandi da analizzare", llm.nome, len(da_analizzare))
-        for k in range(0, len(da_analizzare), lotto):
-            if time.time() > scadenza_llm:
-                log.info("Tempo LLM esaurito")
-                break
-            gruppo = da_analizzare[k:k + lotto]
-            try:
-                risultati = llm.analizza_lotto(gruppo)
-            except QuotaEsaurita as e:
-                log.warning("LLM: %s", e)
-                errori.append(f"LLM: {e}")
-                break
-            except ErroreFatale as e:
-                log.error("LLM: %s", e)
-                errori.append(f"LLM: {e}")
-                break
-            except Exception as e:
-                log.warning("LLM non riuscito per %s: %s", ", ".join(r["id"] for r in gruppo), e)
-                continue
-            for r in gruppo:
-                out = risultati.get(r["id"])
-                if not out:
-                    continue
-                stato["llm"][r["id"]] = {"hash": impronta(r["_testo"]), "versione": versione,
-                                         "modello": getattr(llm, "modello", None), "risultato": out}
-                applica_llm(r, out)
-                analizzati += 1
-            log.info("LLM: %d/%d analizzati", analizzati, len(da_analizzare))
-        if analizzati < len(da_analizzare):
-            log.info("%d bandi rimandati alla prossima esecuzione", len(da_analizzare) - analizzati)
+            r["_in_coda_dal"] = (coda_prima.get(rid) or {}).get("dal") or iso(OGGI)
+            r["_mai_analizzato"] = not cache
+            da_analizzare.append(r)
+    da_analizzare.sort(key=priorita_llm)
+    analizzati, fatti = analizza_con_llm(llm, lotto, da_analizzare, stato, versione, scadenza_llm, errori)
+    # i bandi non analizzati (quota finita, Gemini sovraccarico, tempo scaduto) restano in coda con il
+    # loro testo: l'esecuzione «--solo-coda» li analizza appena la quota giornaliera si rinnova
+    stato["coda_llm"] = {
+        r["id"]: {"testo": r["_testo"][:CARATTERI_LLM], "hash": impronta(r["_testo"]),
+                  "dal": r["_in_coda_dal"], "mai_analizzato": r["_mai_analizzato"]}
+        for r in da_analizzare if r["id"] not in fatti}
 
     tassi = leggi_tassi(BASE / "tassi_successo.csv")
     attivi = []
