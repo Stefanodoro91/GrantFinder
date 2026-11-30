@@ -12,15 +12,25 @@ on:
       fonti:
         description: "Fonti da provare, separate da virgola (vuoto = tutte)"
         default: ""
+      crawl:
+        description: "Nomi (come in fonti_web.csv) su cui provare il crawl completo coi ripieghi"
+        default: ""
 
 jobs:
   sonda:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install requests
-      - run: python tools/sonda_fonti.py "${{ github.event.inputs.fonti }}"
+      - run: pip install -r requirements.txt
+      - if: github.event.inputs.crawl != ''
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - if: github.event.inputs.fonti != '' || github.event.inputs.crawl == ''
+        run: python tools/sonda_fonti.py "${{ github.event.inputs.fonti }}"
+      - if: github.event.inputs.crawl != ''
+        run: python tools/prova_crawl.py "${{ github.event.inputs.crawl }}"

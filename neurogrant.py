@@ -492,6 +492,26 @@ class PaginaBrowser:
 
 BROWSER = Browser()
 
+RX_ARCHIVIO = re.compile(r"^https?://web\.archive\.org/web/(?:[^/]*/)?(https?://.+)$", re.I)
+
+
+def spoglia_archivio(u: str) -> str:
+    """Da un link della Wayback Machine all'indirizzo originale."""
+    m = RX_ARCHIVIO.match(u)
+    return m.group(1) if m else u
+
+
+def leggi_da_archivio(http: "Http", url: str):
+    """Ultima copia pubblica salvata dalla Wayback Machine (Internet Archive). È il terzo ripiego,
+    per le fonti che dai runner di GitHub proprio non si raggiungono: i siti gov.br chiudono la
+    connessione agli IP dei runner, altri mostrano una verifica anti-bot che per scelta non si
+    aggira. Qui si legge l'archivio pubblico, non il sito. Il rischio di una copia vecchia è
+    accettabile: le scadenze passate scartano comunque la pagina."""
+    r = http.get("https://web.archive.org/web/" + url, cortese=True, timeout=90)
+    if r.status_code != 200 or "web.archive.org/web/" not in r.url:
+        raise RuntimeError(f"nessuna copia in archivio (HTTP {r.status_code})")
+    return r
+
 
 def html_a_testo(h: str | None) -> str:
     if not h:
@@ -1143,6 +1163,7 @@ def esplora_fonte(http: Http, fonte: dict, max_pagine: int) -> tuple[list[dict],
     candidati: list[dict] = []
     visitate, errore = 0, None
     con_browser: set[str] = set()                 # domini letti con il browser in questa visita
+    via_archivio: set[str] = set()                # domini letti dalla Wayback Machine in questa visita
     while coda and visitate < max_pagine:
         url, prof = coda.pop(0)
         url = urldefrag(url)[0]
@@ -1156,13 +1177,18 @@ def esplora_fonte(http: Http, fonte: dict, max_pagine: int) -> tuple[list[dict],
             continue
         dominio = urlparse(url).netloc
         r = None
-        if dominio not in con_browser:
+        if dominio in via_archivio:               # il sito non si raggiunge: si prosegue dall'archivio
+            try:
+                r = leggi_da_archivio(http, url)
+            except Exception:
+                continue
+        if r is None and dominio not in con_browser:
             try:
                 r = http.get(url, cortese=True, timeout=60)
             except Exception as e:
                 if prof == 0:
                     errore = f"irraggiungibile: {e}"
-        if r is None or r.status_code in (401, 403, 406) or r.status_code >= 500:
+        if dominio not in via_archivio and (r is None or r.status_code in (401, 403, 406) or r.status_code >= 500):
             try:                                  # lettura normale respinta: si riprova con un browser vero
                 rb = BROWSER.get(url)
                 if rb.status_code < 400:
@@ -1176,6 +1202,16 @@ def esplora_fonte(http: Http, fonte: dict, max_pagine: int) -> tuple[list[dict],
             except Exception as e:
                 if prof == 0 and ("anti-bot" in str(e) or r is None):
                     errore = str(e)[:200] if "anti-bot" in str(e) else (errore or f"irraggiungibile: {e}")
+        if dominio not in via_archivio and (r is None or r.status_code >= 400):
+            try:                                  # terzo ripiego: la copia pubblica della Wayback Machine
+                r = leggi_da_archivio(http, url)
+                via_archivio.add(dominio)
+                if prof == 0:
+                    errore = None
+                    log.info("Web %s: letta dalla copia della Wayback Machine", fonte.get("nome"))
+            except Exception as e:
+                if prof == 0:
+                    errore = errore or f"irraggiungibile: {e}"
         if r is None:
             continue
         visitate += 1
@@ -1196,11 +1232,14 @@ def esplora_fonte(http: Http, fonte: dict, max_pagine: int) -> tuple[list[dict],
         if "html" not in tipo:
             continue
         soup = BeautifulSoup(r.text, "lxml")
+        for wm in soup.select("#wm-ipp-base, #wm-ipp-print"):
+            wm.decompose()                        # barra della Wayback Machine sulle copie d'archivio
         titolo = (soup.find("h1").get_text(" ", strip=True) if soup.find("h1") else "") or \
                  (soup.title.get_text(" ", strip=True) if soup.title else url)
         link_bando = []
         for a in soup.find_all("a", href=True):
-            href = urljoin(url, a["href"])
+            # base = indirizzo davvero letto (sull'archivio è web.archive.org), poi si torna all'originale
+            href = spoglia_archivio(urljoin(getattr(r, "url", None) or url, a["href"]))
             if not href.startswith("http") or not _stesso_sito(inizio, href):
                 continue
             if urlparse(href).path.lower().endswith(ESTENSIONI_SALTA):
@@ -1384,7 +1423,13 @@ def _payload(recs: list[dict], caratteri: int) -> str:
 
 def estrai_lotto(testo: str, recs: list[dict]) -> dict[str, dict]:
     testo = re.sub(r"^\s*```(?:json)?|```\s*$", "", testo.strip())
-    dati = json.loads(testo)
+    try:
+        dati = json.loads(testo)
+    except json.JSONDecodeError:
+        m = re.search(r"\[.*\]|\{.*\}", testo, re.S)   # qualche modello premette una frase al JSON
+        if not m:
+            raise
+        dati = json.loads(m.group(0))
     if isinstance(dati, dict):
         elenco = dati.get("bandi")
         if elenco is None:
@@ -1479,6 +1524,139 @@ class Gemini:
         raise QuotaEsaurita("quota gratuita esaurita su tutti i modelli configurati")
 
 
+class OpenRouter:
+    """Riserva di Gemini sugli stessi compiti: modelli di OpenRouter, in ordine di preferenza
+    (di regola i gratuiti, suffisso «:free»). Entra in gioco quando la quota giornaliera di
+    Gemini è finita, così nessun bando resta senza giudizio. Richiede OPENROUTER_API_KEY."""
+    URL = "https://openrouter.ai/api/v1/chat/completions"
+
+    def __init__(self, chiave: str, modelli: list[str], rpm: float = 10):
+        self.chiave, self.modelli, self.i = chiave, modelli, 0
+        self.pausa, self._ultimo = 60 / rpm, 0.0
+        self.nome = "openrouter"
+        self.s = requests.Session()
+
+    @property
+    def modello(self) -> str | None:
+        return self.modelli[self.i] if self.i < len(self.modelli) else None
+
+    def _passa_al_prossimo(self, perche: str) -> None:
+        log.warning("OpenRouter %s: %s", self.modello, perche)
+        self.i += 1
+        if self.modello:
+            log.info("OpenRouter: si prosegue con %s", self.modello)
+
+    def analizza_lotto(self, recs: list[dict]) -> dict[str, dict]:
+        tentativi = 0
+        while self.modello:
+            attesa = self.pausa - (time.time() - self._ultimo)
+            if attesa > 0:
+                time.sleep(attesa)
+            self._ultimo = time.time()
+            try:
+                r = self.s.post(self.URL, timeout=300, json={
+                    "model": self.modello, "temperature": 0.1, "max_tokens": 8000,
+                    "messages": [{"role": "system", "content": ISTRUZIONI_LLM},
+                                 {"role": "user", "content": _payload(recs, 6000)}]},
+                    headers={"Authorization": f"Bearer {self.chiave}",
+                             "HTTP-Referer": "https://github.com/Stefanodoro91/GrantFinder",
+                             "X-Title": "NeuroGrant"})
+            except requests.RequestException as e:
+                tentativi += 1
+                if tentativi >= 4:
+                    raise
+                log.warning("OpenRouter irraggiungibile (%s), nuovo tentativo", e)
+                time.sleep(15 * tentativi)
+                continue
+            if r.status_code == 200:
+                scelta = (r.json().get("choices") or [{}])[0]
+                testo = (scelta.get("message") or {}).get("content") or ""
+                if not testo.strip():
+                    raise RuntimeError(f"risposta vuota ({scelta.get('finish_reason')})")
+                return estrai_lotto(testo, recs)
+            dettaglio = r.text[:600]
+            if r.status_code == 429:
+                if re.search(r"per.?day|daily|free-models", dettaglio, re.I):
+                    self._passa_al_prossimo("quota giornaliera esaurita")
+                    tentativi = 0
+                    continue
+                tentativi += 1
+                if tentativi >= 6:
+                    self._passa_al_prossimo("troppe richieste respinte")
+                    tentativi = 0
+                    continue
+                time.sleep(min(20 * tentativi, 120))
+                continue
+            if r.status_code == 402:                 # crediti finiti: un modello gratuito può ancora rispondere
+                self._passa_al_prossimo("crediti esauriti")
+                tentativi = 0
+                continue
+            if r.status_code in (401, 403):
+                raise ErroreFatale(f"chiave OpenRouter non valida o non autorizzata (HTTP {r.status_code}): {dettaglio}")
+            if r.status_code in (400, 404):
+                self._passa_al_prossimo(f"modello non disponibile (HTTP {r.status_code})")
+                tentativi = 0
+                continue
+            if r.status_code >= 500:
+                tentativi += 1
+                if tentativi >= 4:
+                    raise RuntimeError(f"OpenRouter HTTP {r.status_code}")
+                time.sleep(20 * tentativi)
+                continue
+            raise RuntimeError(f"OpenRouter HTTP {r.status_code}: {dettaglio}")
+        raise QuotaEsaurita("modelli OpenRouter esauriti")
+
+
+class CatenaLLM:
+    """Più fornitori in fila (Gemini, poi OpenRouter): quando quello corrente esaurisce la quota,
+    ha la chiave rifiutata o fallisce tre lotti di fila, si passa al successivo. QuotaEsaurita
+    arriva al chiamante solo quando non resta nessuno."""
+
+    def __init__(self, fornitori: list):
+        self.fornitori = [f for f in fornitori if f]
+        self.i, self._falliti = 0, 0
+
+    @property
+    def _corrente(self):
+        return self.fornitori[self.i] if self.i < len(self.fornitori) else None
+
+    @property
+    def nome(self) -> str:
+        c = self._corrente
+        return c.nome if c else "llm"
+
+    @property
+    def modello(self) -> str | None:
+        return getattr(self._corrente, "modello", None)
+
+    def _avanza(self) -> None:
+        self.i += 1
+        self._falliti = 0
+        if self._corrente:
+            log.info("LLM: si prosegue con la riserva %s", self.nome)
+
+    def analizza_lotto(self, recs: list[dict]) -> dict[str, dict]:
+        while self._corrente:
+            try:
+                out = self._corrente.analizza_lotto(recs)
+                self._falliti = 0
+                return out
+            except QuotaEsaurita as e:
+                log.warning("%s: %s", self.nome, e)
+                self._avanza()
+            except ErroreFatale as e:
+                log.error("%s: %s", self.nome, e)
+                self._avanza()
+            except Exception:
+                self._falliti += 1
+                if self._falliti >= 3:
+                    log.warning("%s: terzo lotto di fila fallito, si passa alla riserva", self.nome)
+                    self._avanza()
+                    continue
+                raise
+        raise QuotaEsaurita("quota esaurita su tutti i fornitori configurati")
+
+
 class Ollama:
     def __init__(self, url: str, modello: str):
         self.url, self.modello = url.rstrip("/"), modello
@@ -1514,17 +1692,45 @@ CARATTERI_LLM = 6000          # testo inviato a Gemini per ogni bando (vedi Gemi
 
 
 def crea_llm(args):
-    """Gemini se c'è la chiave, altrimenti Ollama in locale; None se l'LLM è spento o assente."""
+    """Gemini con OpenRouter di riserva (secondo le chiavi presenti), altrimenti Ollama in locale;
+    None se l'LLM è spento o assente."""
     if args.minuti_llm <= 0:
         return None, 1
+    fornitori = []
     chiave = os.environ.get("GEMINI_API_KEY", "").strip()
     if chiave:
-        return Gemini(chiave, [m.strip() for m in args.modelli_gemini.split(",") if m.strip()]), max(1, args.lotto)
+        fornitori.append(Gemini(chiave, [m.strip() for m in args.modelli_gemini.split(",") if m.strip()]))
+    chiave_or = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if chiave_or:
+        fornitori.append(OpenRouter(chiave_or, [m.strip() for m in args.modelli_openrouter.split(",") if m.strip()]))
+    if fornitori:
+        llm = fornitori[0] if len(fornitori) == 1 else CatenaLLM(fornitori)
+        return llm, max(1, args.lotto)
     llm = Ollama(args.ollama_url, args.modello)
     if not llm.disponibile():
-        log.warning("Né GEMINI_API_KEY né Ollama disponibili: si prosegue senza LLM")
+        log.warning("Né GEMINI_API_KEY, né OPENROUTER_API_KEY, né Ollama disponibili: si prosegue senza LLM")
         return None, 1
     return llm, 1
+
+
+TIER_LLM = {"gemini": 2, "openrouter": 2}        # Ollama vale 1: i suoi giudizi si rifanno appena
+                                                 # c'è un modello di livello più alto
+
+
+def tier_llm(nome: str | None) -> int:
+    return TIER_LLM.get((nome or "").split(":")[0], 1)
+
+
+def giudizio_valido(cache: dict | None, testo: str, llm) -> bool:
+    """Il giudizio in memoria vale ancora: stesso prompt, stesso testo, e un modello di livello
+    almeno pari a quello disponibile ora (così un giudizio di Gemini o OpenRouter non si rifà,
+    mentre uno di Ollama sì appena c'è di meglio)."""
+    if not cache or cache.get("versione", "").split(":")[0] != PROMPT_VERSIONE:
+        return False
+    fornitore = cache.get("versione", "").split(":", 1)[1] if ":" in cache.get("versione", "") else ""
+    if llm is not None and tier_llm(fornitore) < tier_llm(llm.nome):
+        return False
+    return not testo or cache.get("hash") == impronta(testo)
 
 
 def priorita_llm(r: dict):
@@ -1535,7 +1741,7 @@ def priorita_llm(r: dict):
             r.get("italia") != "Sì", r.get("scadenza") is None, r.get("scadenza") or "")
 
 
-def analizza_con_llm(llm, lotto, recs, stato, versione, scadenza_llm, errori) -> tuple[int, set]:
+def analizza_con_llm(llm, lotto, recs, stato, scadenza_llm, errori) -> tuple[int, set]:
     """Analizza «recs» in ordine, a lotti, finché c'è tempo e quota. Salva ogni risultato nella
     memoria LLM e lo applica al record. Restituisce (quanti analizzati, id analizzati)."""
     fatti: set[str] = set()
@@ -1564,7 +1770,8 @@ def analizza_con_llm(llm, lotto, recs, stato, versione, scadenza_llm, errori) ->
             out = risultati.get(r["id"])
             if not out:
                 continue
-            stato["llm"][r["id"]] = {"hash": r.get("_hash") or impronta(r["_testo"]), "versione": versione,
+            stato["llm"][r["id"]] = {"hash": r.get("_hash") or impronta(r["_testo"]),
+                                     "versione": f"{PROMPT_VERSIONE}:{llm.nome}",
                                      "modello": getattr(llm, "modello", None), "risultato": out}
             applica_llm(r, out)
             fatti.add(r["id"])
@@ -1593,7 +1800,6 @@ def analizza_coda(args) -> None:
     if not llm:
         log.warning("LLM non disponibile: la coda (%d bandi) resta in attesa", len(coda))
         return
-    versione = f"{PROMPT_VERSIONE}:{llm.nome}"
     recs = []
     for rid, c in coda.items():
         r = dict(stato["bandi"][rid])
@@ -1602,7 +1808,7 @@ def analizza_coda(args) -> None:
         recs.append(r)
     recs.sort(key=priorita_llm)
     errori: list[str] = []
-    analizzati, fatti = analizza_con_llm(llm, lotto, recs, stato, versione,
+    analizzati, fatti = analizza_con_llm(llm, lotto, recs, stato,
                                          time.time() + args.minuti_llm * 60, errori)
     esclusi: dict[str, int] = {}
     for r in recs:
@@ -2231,6 +2437,9 @@ def main() -> None:
     ap.add_argument("--modelli-gemini", default=os.environ.get("GEMINI_MODELS", "").strip() or
                     "gemini-flash-latest,gemini-flash-lite-latest",
                     help="modelli Gemini in ordine di preferenza: si passa al successivo quando la quota finisce")
+    ap.add_argument("--modelli-openrouter", default=os.environ.get("OPENROUTER_MODELS", "").strip() or
+                    "nvidia/nemotron-3-ultra-550b-a55b:free",
+                    help="riserva su OpenRouter (con OPENROUTER_API_KEY), stessa logica di --modelli-gemini")
     ap.add_argument("--lotto", type=int, default=6, help="bandi per richiesta a Gemini")
     ap.add_argument("--fonti", default="eu,gg,web,ricerca", help="sottoinsieme di eu,gg,web,ricerca")
     ap.add_argument("--max-pagine-web", type=int, default=35)
@@ -2374,22 +2583,18 @@ def main() -> None:
 
     llm, lotto = crea_llm(args)
     scadenza_llm = time.time() + args.minuti_llm * 60
-    versione = f"{PROMPT_VERSIONE}:{llm.nome}" if llm else None
     coda_prima = stato.get("coda_llm") or {}
     da_analizzare = []
     for rid, r in candidati.items():
         cache = stato["llm"].get(rid)
         if cache:
             applica_llm(r, cache["risultato"])        # intanto vale il risultato precedente
-        aggiornata = cache and cache.get("versione", "").split(":")[0] == PROMPT_VERSIONE and \
-            (versione is None or cache.get("versione") == versione) and \
-            (not r["_testo"] or cache.get("hash") == impronta(r["_testo"]))
-        if r["_testo"] and not aggiornata:
+        if r["_testo"] and not giudizio_valido(cache, r["_testo"], llm):
             r["_in_coda_dal"] = (coda_prima.get(rid) or {}).get("dal") or iso(OGGI)
             r["_mai_analizzato"] = not cache
             da_analizzare.append(r)
     da_analizzare.sort(key=priorita_llm)
-    analizzati, fatti = analizza_con_llm(llm, lotto, da_analizzare, stato, versione, scadenza_llm, errori)
+    analizzati, fatti = analizza_con_llm(llm, lotto, da_analizzare, stato, scadenza_llm, errori)
     # i bandi non analizzati (quota finita, Gemini sovraccarico, tempo scaduto) restano in coda con il
     # loro testo: l'esecuzione «--solo-coda» li analizza appena la quota giornaliera si rinnova
     stato["coda_llm"] = {

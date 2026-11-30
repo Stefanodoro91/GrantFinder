@@ -30,6 +30,8 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_SEARCH_API_KEY: ${{ secrets.GEMINI_SEARCH_API_KEY }}
       GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}   # riserva quando la quota Gemini finisce
+      OPENROUTER_MODELS: ${{ vars.OPENROUTER_MODELS }}
     steps:
       - uses: actions/checkout@v4
 
@@ -44,7 +46,7 @@ jobs:
 
       # Solo se manca la chiave Gemini: LLM locale gratuito, più lento e meno preciso
       - name: Avvia LLM locale (Ollama, riserva)
-        if: env.MINUTI_LLM != '0' && env.GEMINI_API_KEY == ''
+        if: env.MINUTI_LLM != '0' && env.GEMINI_API_KEY == '' && env.OPENROUTER_API_KEY == ''
         continue-on-error: true
         run: |
           curl -fsSL https://ollama.com/install.sh | sh

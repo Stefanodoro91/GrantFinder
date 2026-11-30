@@ -52,6 +52,15 @@ CANDIDATI = {
     "CAPES": ["https://www.gov.br/capes/pt-br/editais",
               "https://www.gov.br/capes/pt-br"],
     "DECIT": ["https://www.gov.br/saude/pt-br/composicao/sectics/decit"],
+    # fonti in pausa automatica dopo 3+ errori di fila: si prova diretto e, se respinto, l'archivio
+    "NIHR": ["https://www.nihr.ac.uk/funding"],
+    "StrokeAssoc": ["https://www.stroke.org.uk/research/funding-opportunities"],
+    "AHA": ["https://professional.heart.org/en/research-programs/application-information"],
+    "NHMRC": ["https://www.nhmrc.gov.au/funding/find-funding"],
+    "HRB": ["https://www.hrb.ie/funding/funding-schemes/"],
+    "ANID": ["https://anid.cl/concursos/"],
+    "MRFF": ["https://www.health.gov.au/our-work/medical-research-future-fund/mrff-grant-opportunities"],
+    "GrantConnect": ["https://www.grants.gov.au/Go/List"],
 }
 
 

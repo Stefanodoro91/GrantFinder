@@ -25,6 +25,8 @@ jobs:
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}   # riserva quando la quota Gemini finisce
+      OPENROUTER_MODELS: ${{ vars.OPENROUTER_MODELS }}
     steps:
       - uses: actions/checkout@v4
 
