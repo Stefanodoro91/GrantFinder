@@ -20976,6 +20976,17 @@
    "errori": "Nessuno",
    "durata_min": 21.4,
    "llm_analizzati": 6
+  },
+  {
+   "data": "2026-12-04 17:11",
+   "tipo": "coda LLM",
+   "esaminati": 12,
+   "nuovi": 0,
+   "rimossi": 0,
+   "esclusi": "Nessuno",
+   "errori": "Nessuno",
+   "durata_min": 19.0,
+   "llm_analizzati": 0
   }
  ],
  "fonti": {
