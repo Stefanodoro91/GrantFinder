@@ -22220,6 +22220,17 @@
    "errori": "Nessuno",
    "durata_min": 13.7,
    "llm_analizzati": 6
+  },
+  {
+   "data": "2026-12-23 15:45",
+   "tipo": "coda LLM",
+   "esaminati": 12,
+   "nuovi": 0,
+   "rimossi": 0,
+   "esclusi": "Nessuno",
+   "errori": "Nessuno",
+   "durata_min": 4.8,
+   "llm_analizzati": 0
   }
  ],
  "fonti": {
