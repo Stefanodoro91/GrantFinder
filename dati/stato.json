@@ -22373,6 +22373,17 @@
    "errori": "Nessuno",
    "durata_min": 4.0,
    "llm_analizzati": 6
+  },
+  {
+   "data": "2026-12-25 15:39",
+   "tipo": "coda LLM",
+   "esaminati": 6,
+   "nuovi": 0,
+   "rimossi": 0,
+   "esclusi": "Nessuno",
+   "errori": "Nessuno",
+   "durata_min": 2.1,
+   "llm_analizzati": 0
   }
  ],
  "fonti": {
